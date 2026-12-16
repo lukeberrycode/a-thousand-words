@@ -86,22 +86,50 @@ The owner does these. There's no migration.
 1. **Before merging:** check you can sign in to production with the GitHub account that's already there. Once this is live, an account that isn't in the database can't get in.
 2. **Merge.** Production needs no new setting: unset means closed.
 3. **After the deploy:** run AUTH-06 and AUTH-07 on the live site.
-4. **Look at who has already signed up:** `npm run prod:users` lists the pending accounts. The flag doesn't remove their data (see the first question below).
+4. **Delete the accounts that already exist,** as described in the next section.
 
 **To undo it:** set `SIGN_UPS_OPEN=true` in Vercel and redeploy.
+
+## Accounts that already exist
+
+Any user who has signed up by the time sign-ups close will have their account deleted, whether or not it was approved. The owner doesn't expect there to be any. Two accounts are kept: the owner's own, and the site's content account (`seed-user`, "A Thousand Words"), which owns the seeded paintings.
+
+The owner does this by hand, after the deploy, so nobody can sign up between the check and the deletion:
+
+1. **List every account.** `npm run prod:users` isn't enough, because it lists only accounts waiting for approval. Run this in the Neon console's SQL Editor, on the production branch:
+
+   ```sql
+   SELECT u.id, u.name, u.email, u."createdAt", u."approvedAt", a."providerAccountId"
+   FROM "User" u
+   LEFT JOIN "Account" a ON a."userId" = u.id
+   ORDER BY u."createdAt";
+   ```
+
+   If it returns only the owner's account and `seed-user`, there's nothing more to do.
+2. **Contact each person** before deleting anything. The owner writes to them personally, at the email address in the list. If there isn't one, `https://api.github.com/user/<providerAccountId>` gives their GitHub profile.
+3. **Delete each account by its id,** one at a time, once its owner has been contacted:
+
+   ```sql
+   DELETE FROM "User" WHERE id = '<id>';
+   ```
+
+   This also deletes the person's sessions, GitHub link, images, regions and annotations, and any annotations other people added to those images or regions. **Never run it on `seed-user`:** that would delete all the seeded paintings. The daily clean-up job removes the image files from R2.
+4. **Run the list again** to check that only the two kept accounts remain.
 
 ## Opening sign-ups again
 
 Only when milestone 9 is done and R10 is dealt with. Set the flag to `true` and redeploy. Once sign-ups have stayed open without trouble, remove the flag, the callback and the closed message in one small pull request. The flag is temporary.
 
-## Questions for the owner
+## Decisions
 
-1. **What should happen to pending accounts that already exist?** Recommended: delete them, if there are any, because nothing tells those people what's stored. They could sign up again later. This plan doesn't delete anything.
-2. **Should visitors see why there's no sign-in button?** Recommended: only on `/upload`, as above. A line in the header would draw attention to something they can't use.
+Made by the owner on 16 December 2026:
+
+- **Existing accounts are deleted,** after the owner has contacted each person.
+- **Only `/upload` says that sign-ups are closed.** The header and the image page just leave the button out, because a line there would draw attention to something visitors can't use.
 
 ## Out of scope
 
-- The privacy note, deleting accounts, and whether to store the email at all (R10).
+- The privacy note, a way for people to ask for their account to be deleted, and whether to store the email at all (R10).
 - Changes to the approval step, which stays as a second check.
 
 ## Done when
@@ -109,3 +137,4 @@ Only when milestone 9 is done and R10 is dealt with. Set the flag to `true` and 
 - With the flag unset, a new GitHub account can't sign in and leaves no rows in the database, and an existing one can sign in.
 - With the flag set to `true`, the site behaves as it does today, and every existing system test passes.
 - AUTH-06 and AUTH-07 pass on production.
+- Production holds only the owner's account and `seed-user`.
